@@ -127,23 +127,29 @@ node apps/cli/bin/pushr.js rollback my-app <RELEASE_ID>
 
 ## Web Dashboard
 
-Pushr includes a React + Vite dashboard styled with Tailwind CSS, offering real-time visibility into your deployments, live build and application logs via SSE, environment variable management, and one-click rollbacks:
+Pushr includes a developer-first React + Vite dashboard built with the **`ui-pro-max`** design system and Tailwind CSS. It delivers glassmorphic aesthetics, deep obsidian surfaces, real-time observability via Server-Sent Events (SSE), immutable secret management, and one-click deployment rollbacks.
 
-| 1. Authentication | 2. Applications Dashboard |
+### Dashboard Overview
+![Dashboard Overview](docs/evidence/screenshots/02-dashboard-home.png)
+
+---
+
+### Dashboard Tour & Visual Capabilities
+
+| 1. Developer Authentication | 2. Application Provisioning & Git Credentials |
 |:---:|:---:|
-| ![Login Screen](docs/evidence/screenshots/01-login.png) | ![Dashboard Overview](docs/evidence/screenshots/02-dashboard-home.png) |
+| ![Login Screen](docs/evidence/screenshots/01-login.png) | ![App Created](docs/evidence/screenshots/03-app-created.png) |
+| *JWT authentication with rate limiting and secure session management.* | *Instant namespace provisioning, copyable Git remote URL, and SHA-256 hashed push token.* |
 
-| 3. App Creation & Deployments | 4. Live Log Streaming |
+| 3. Live SSE Container Log Streaming | 4. Versioned Environment Secrets |
 |:---:|:---:|
-| ![App Created](docs/evidence/screenshots/03-app-created.png) | ![Live Log Streaming](docs/evidence/screenshots/04-live-logs.png) |
+| ![Live Log Streaming](docs/evidence/screenshots/04-live-logs.png) | ![Configuration and Releases](docs/evidence/screenshots/05-config-release.png) |
+| *macOS-styled terminal streaming pod stdout/stderr directly from Kubernetes with auto-scroll and search.* | *Environment variables stored as immutable Kubernetes Secrets (`<slug>-env-v<N>`) triggering zero-downtime rolling updates.* |
 
-| 5. Configuration & Releases | 6. Instant One-Click Rollback |
+| 5. One-Click Rollback Modal | 6. Rollback Completed & Active Release |
 |:---:|:---:|
-| ![Configuration and Releases](docs/evidence/screenshots/05-config-release.png) | ![Rollback Modal](docs/evidence/screenshots/06-rollback-modal.png) |
-
-| 7. Rollback Completed |
-|:---:|
-| ![Rollback Succeeded](docs/evidence/screenshots/07-rollback-success.png) |
+| ![Rollback Modal](docs/evidence/screenshots/06-rollback-modal.png) | ![Rollback Succeeded](docs/evidence/screenshots/07-rollback-success.png) |
+| *Safety confirmation dialog displaying target commit SHA and config version without requiring image rebuilds.* | *Instant traffic restoration to healthy release with active status indicators and automatic pod template reversion.* |
 
 ---
 
