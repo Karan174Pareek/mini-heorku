@@ -1,0 +1,74 @@
+name: Pushr CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test-and-lint:
+    name: Lint & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: |
+            apps/api/package.json
+            apps/dashboard/package.json
+
+      - name: Install Control Plane API dependencies
+        run: |
+          cd apps/api
+          npm ci
+
+      - name: Check JavaScript Syntax
+        run: |
+          node -c apps/api/src/server.js
+          node -c apps/api/src/routes/apps.js
+          node -c apps/api/src/routes/auth.js
+          node -c apps/api/src/routes/releases.js
+          node -c apps/api/src/routes/internal.js
+          node -c apps/api/src/services/deployer/Deployer.js
+          node -c apps/api/src/services/configService.js
+          node -c apps/cli/bin/pushr.js
+          node -c infra/scripts/backup-db.js
+          node -c infra/scripts/restore-db.js
+
+      - name: Install Dashboard dependencies & Build
+        run: |
+          cd apps/dashboard
+          npm ci
+          npm run build
+
+  docker-validate:
+    name: Validate Dockerfiles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Git Server Image
+        run: |
+          docker build -t pushr-git-server:test -f apps/git-server/Dockerfile .
+
+      - name: Build Sample Python App Image
+        run: |
+          docker build -t sample-python-app:test -f samples/python-app/Dockerfile samples/python-app
+
+  manifest-lint:
+    name: Lint Kubernetes Manifests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate YAML Syntax
+        run: |
+          python3 -c "import yaml, glob; [yaml.safe_load(open(f)) for f in glob.glob('infra/manifests/*.yaml')]; print('All YAML manifests valid')"

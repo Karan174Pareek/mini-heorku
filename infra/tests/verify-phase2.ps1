@@ -5,6 +5,7 @@ $ErrorActionPreference = "Stop"
 
 # Ensure TEST_MODE is explicitly unset for Phase 2 verification
 Remove-Item Env:TEST_MODE -ErrorAction SilentlyContinue
+Remove-Item -Path ".test_mode" -Force -ErrorAction SilentlyContinue
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " [PHASE 2 VERIFICATION] REAL GIT SERVER & PIPELINE" -ForegroundColor Cyan

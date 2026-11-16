@@ -49,12 +49,24 @@ class Deployer {
             },
           },
           spec: {
+            securityContext: {
+              runAsNonRoot: true,
+              runAsUser: 1000,
+              runAsGroup: 1000,
+              fsGroup: 1000,
+            },
             terminationGracePeriodSeconds: 30,
             containers: [
               {
                 name: appSlug,
                 image,
                 imagePullPolicy: 'IfNotPresent',
+                securityContext: {
+                  allowPrivilegeEscalation: false,
+                  capabilities: {
+                    drop: ['ALL'],
+                  },
+                },
                 ports: [
                   {
                     containerPort: portNumber,
@@ -163,9 +175,10 @@ class Deployer {
     await release.save();
 
     try {
-      // 3. Ensure per-app namespace exists
+      // 3. Ensure per-app namespace exists and has hardening policies applied
       await ensureNamespace(namespace);
-      onLog(`[Pushr Deployer] Ensured namespace '${namespace}'.\n`);
+      await this.ensureNamespaceHardening(namespace, appSlug, onLog);
+      onLog(`[Pushr Deployer] Ensured namespace '${namespace}' with security policies (NetworkPolicy, ResourceQuota, LimitRange).\n`);
 
       // 4. Ensure versioned Secret exists in k8s
       let envObj = await configService.getConfigVersion(appSlug, configVersion);
@@ -531,6 +544,184 @@ class Deployer {
       console.error(`[Pushr Auto-Rollback ERROR] Failed to complete auto-rollback: ${rbErr.message}`);
       app.deployStatus = 'failed';
       await app.save();
+    }
+  }
+
+  /**
+   * Applies NetworkPolicy, ResourceQuota, and LimitRange to the app namespace
+   * for zero-trust multi-tenant workload isolation and resource bounding.
+   */
+  async ensureNamespaceHardening(namespace, appSlug, onLog = () => {}) {
+    const coreApi = await getCoreApi();
+    const networkingApi = await getNetworkingApi();
+
+    // 1. NetworkPolicy: deny cross-app traffic; allow Traefik ingress & DNS egress
+    const networkPolicyManifest = {
+      apiVersion: 'networking.k8s.io/v1',
+      kind: 'NetworkPolicy',
+      metadata: {
+        name: 'isolation-policy',
+        namespace,
+        labels: {
+          app: appSlug,
+          'pushr.io/app': appSlug,
+        },
+      },
+      spec: {
+        podSelector: {},
+        policyTypes: ['Ingress', 'Egress'],
+        ingress: [
+          {
+            _from: [
+              {
+                namespaceSelector: {
+                  matchLabels: {
+                    'kubernetes.io/metadata.name': 'kube-system',
+                  },
+                },
+              },
+              {
+                podSelector: {},
+              },
+            ],
+            from: [
+              {
+                namespaceSelector: {
+                  matchLabels: {
+                    'kubernetes.io/metadata.name': 'kube-system',
+                  },
+                },
+              },
+              {
+                podSelector: {},
+              },
+            ],
+          },
+        ],
+        egress: [
+          {
+            to: [
+              {
+                namespaceSelector: {
+                  matchLabels: {
+                    'kubernetes.io/metadata.name': 'kube-system',
+                  },
+                },
+              },
+            ],
+            ports: [
+              { protocol: 'UDP', port: 53 },
+              { protocol: 'TCP', port: 53 },
+            ],
+          },
+          {
+            to: [
+              {
+                ipBlock: {
+                  cidr: '0.0.0.0/0',
+                },
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    try {
+      const existingNp = await networkingApi.readNamespacedNetworkPolicy({ name: 'isolation-policy', namespace });
+      const existingBody = existingNp.body || existingNp;
+      networkPolicyManifest.metadata.resourceVersion = existingBody.metadata.resourceVersion;
+      await networkingApi.replaceNamespacedNetworkPolicy({ name: 'isolation-policy', namespace, body: networkPolicyManifest });
+      onLog(`[Pushr Deployer] Updated NetworkPolicy 'isolation-policy' in '${namespace}'.\n`);
+    } catch (err) {
+      if (isNotFoundError(err)) {
+        await networkingApi.createNamespacedNetworkPolicy({ namespace, body: networkPolicyManifest });
+        onLog(`[Pushr Deployer] Created NetworkPolicy 'isolation-policy' in '${namespace}'.\n`);
+      } else {
+        throw err;
+      }
+    }
+
+    // 2. ResourceQuota: bound compute and memory consumption per namespace
+    const resourceQuotaManifest = {
+      apiVersion: 'v1',
+      kind: 'ResourceQuota',
+      metadata: {
+        name: 'default-quota',
+        namespace,
+        labels: {
+          app: appSlug,
+          'pushr.io/app': appSlug,
+        },
+      },
+      spec: {
+        hard: {
+          'requests.cpu': '2',
+          'requests.memory': '2Gi',
+          'limits.cpu': '4',
+          'limits.memory': '4Gi',
+          pods: '10',
+        },
+      },
+    };
+
+    try {
+      const existingQuota = await coreApi.readNamespacedResourceQuota({ name: 'default-quota', namespace });
+      const existingBody = existingQuota.body || existingQuota;
+      resourceQuotaManifest.metadata.resourceVersion = existingBody.metadata.resourceVersion;
+      await coreApi.replaceNamespacedResourceQuota({ name: 'default-quota', namespace, body: resourceQuotaManifest });
+      onLog(`[Pushr Deployer] Updated ResourceQuota 'default-quota' in '${namespace}'.\n`);
+    } catch (err) {
+      if (isNotFoundError(err)) {
+        await coreApi.createNamespacedResourceQuota({ namespace, body: resourceQuotaManifest });
+        onLog(`[Pushr Deployer] Created ResourceQuota 'default-quota' in '${namespace}'.\n`);
+      } else {
+        throw err;
+      }
+    }
+
+    // 3. LimitRange: set default container resource requests & limits
+    const limitRangeManifest = {
+      apiVersion: 'v1',
+      kind: 'LimitRange',
+      metadata: {
+        name: 'default-limits',
+        namespace,
+        labels: {
+          app: appSlug,
+          'pushr.io/app': appSlug,
+        },
+      },
+      spec: {
+        limits: [
+          {
+            type: 'Container',
+            default: {
+              cpu: '500m',
+              memory: '512Mi',
+            },
+            defaultRequest: {
+              cpu: '100m',
+              memory: '128Mi',
+            },
+          },
+        ],
+      },
+    };
+
+    try {
+      const existingLr = await coreApi.readNamespacedLimitRange({ name: 'default-limits', namespace });
+      const existingBody = existingLr.body || existingLr;
+      limitRangeManifest.metadata.resourceVersion = existingBody.metadata.resourceVersion;
+      await coreApi.replaceNamespacedLimitRange({ name: 'default-limits', namespace, body: limitRangeManifest });
+      onLog(`[Pushr Deployer] Updated LimitRange 'default-limits' in '${namespace}'.\n`);
+    } catch (err) {
+      if (isNotFoundError(err)) {
+        await coreApi.createNamespacedLimitRange({ namespace, body: limitRangeManifest });
+        onLog(`[Pushr Deployer] Created LimitRange 'default-limits' in '${namespace}'.\n`);
+      } else {
+        throw err;
+      }
     }
   }
 }

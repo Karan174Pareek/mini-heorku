@@ -12,6 +12,12 @@ const configService = require('../services/configService');
 const deployer = require('../services/deployer/Deployer');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
 
+const RESERVED_SLUGS = new Set([
+  'api', 'admin', 'git', 'internal', 'pushr', 'system', 'dashboard', 'auth',
+  'health', 'metrics', 'config', 'root', 'kube-system', 'default', 'kube-public',
+  'kube-node-lease', 'cert-manager', 'pushr-system', 'pushr-builds', 'pushr-registry'
+]);
+
 /**
  * Checks if the caller has permission to view or mutate the target app.
  * Internal secret callers are always allowed.
@@ -38,6 +44,10 @@ router.post('/', optionalAuth, async (req, res) => {
     const { slug } = req.body;
     if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
       return res.status(400).json({ error: 'Valid slug (lowercase alphanumeric with hyphens) is required' });
+    }
+
+    if (RESERVED_SLUGS.has(slug)) {
+      return res.status(400).json({ error: `Slug '${slug}' is reserved and cannot be used for an application` });
     }
 
     let app = await App.findOne({ slug });

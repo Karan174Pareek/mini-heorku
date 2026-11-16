@@ -21,6 +21,8 @@ repos/
 registry/
 registry-data/
 /registry-data/
+backup/
+/backup/
 
 # Temporary Build Directories
 tmp/

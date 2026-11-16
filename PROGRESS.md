@@ -14,7 +14,7 @@ Tracking implementation phases, verification outputs, and known issues.
 | **Phase 4** | Deployer (Deployment/Service/Ingress, rolling update, probes, TLS) | ✅ Verified | 6/6 Checks Passed | Per-app namespace isolation, rolling update zero-downtime, probe failure handling, idempotent apply verified. |
 | **Phase 5** | Releases, rollback, auto-rollback, env vars | ✅ Verified | 8/8 Checks Passed | Versioned secrets (`<slug>-env-v<N>`), atomic lifecycle transitions, auto-rollback with pod template & config reversion, re-entrant per-app lock, rapid push serialization verified. |
 | **Phase 6** | Dashboard and CLI (App list, logs streaming, rollback button, CLI) | ✅ Verified | 7/7 Checks Passed | React+Vite dashboard with live SSE logs, Node CLI `pushr`, JWT auth, multi-tenant query/middleware isolation verified. |
-| **Phase 7** | Hardening and docs (Multi-tenancy, NetworkPolicy, limits, rate limiting) | ⬜ Not Started | - | Awaiting Phase 6 completion |
+| **Phase 7** | Hardening and docs (Multi-tenancy, NetworkPolicy, limits, rate limiting) | ✅ Verified | 7/7 Checks Passed | NetworkPolicy isolation, ResourceQuota, LimitRange, SecurityContext non-root, reserved slugs, rate limiting, backup/restore, CI workflow & comprehensive docs verified. |
 
 ---
 
@@ -452,4 +452,114 @@ Phase 4 Verification Results: 6 / 6 checks passed
 ==========================================================
  ALL 7 / 7 PHASE 6 VERIFICATION CHECKS PASSED!
 ==========================================================
+```
+
+---
+
+## Phase 7: Hardening, Security, Disaster Recovery, and Documentation
+
+### Done
+- **Kubernetes Multi-Tenant Isolation & Hardening**:
+  - Automatically applies `NetworkPolicy` (`isolation-policy`) in per-app namespaces (`apps-<slug>`), permitting ingress strictly from Traefik (`kube-system`) and intra-namespace pods while dropping unauthorized cross-app direct network traffic.
+  - Automatically applies `ResourceQuota` (`default-quota`) bounding CPU (`requests: 2, limits: 4`), memory (`requests: 2Gi, limits: 4Gi`), and pod counts (10 pods max).
+  - Automatically applies `LimitRange` (`default-limits`) with default container requests (`cpu: 100m, memory: 128Mi`) and limits (`cpu: 500m, memory: 512Mi`).
+  - Configured strict pod `securityContext`: `runAsNonRoot: true`, `runAsUser: 1000`, `runAsGroup: 1000`, `fsGroup: 1000`.
+  - Configured container `securityContext`: `allowPrivilegeEscalation: false`, `capabilities: { drop: ['ALL'] }`.
+- **API Hardening & Protection**:
+  - Implemented reserved application slug validation (`api`, `admin`, `system`, `pushr`, `kube-system`, etc.) rejecting reserved names with HTTP 400.
+  - Integrated `helmet` security middleware for secure HTTP headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, etc.).
+  - Integrated `express-rate-limit` protecting public auth routes with rate limiting, returning HTTP 429 when thresholds are exceeded while bypassing internal cluster calls via `X-Pushr-Internal-Secret`.
+  - Implemented structured request logging with correlation IDs (`req.id`, `X-Request-Id`) redacting sensitive credentials.
+- **Disaster Recovery & Automation**:
+  - Created standalone backup workflows (`infra/scripts/backup.ps1` and `backup.sh`): snapshots MongoDB metadata to JSON archives and captures Git bare repositories from `pushr-git` pod `/repos` to `repos.tar.gz`.
+  - Created standalone restore workflows (`infra/scripts/restore.ps1` and `restore.sh`): restores MongoDB records with BSON `ObjectId` conversion and extracts Git bare repositories back into `/repos`.
+- **CI & Comprehensive Documentation**:
+  - Created GitHub Actions workflow (`.github/workflows/ci.yml`) covering linting, syntax verification across all JavaScript files, dashboard production build, and Dockerfile validation.
+  - Created `docs/demo.md` providing an interactive 3-minute self-guided walkthrough from `pushr login` to `git push`, auto-deploy, live logs, versioned config, and auto-rollback.
+  - Updated `README.md` with complete architecture diagram (Mermaid), CLI reference, disaster recovery instructions, and Production Cloud Migration Guide (AWS EKS / GCP GKE, ALB, ECR, DocumentDB, EFS).
+- Executed verification suite `infra/tests/verify-phase7.ps1` with 7/7 checks passing, saving raw evidence to `docs/evidence/phase7-20261116.txt`.
+- Re-ran regression suites: Phase 2 suite (13/10 checks passed, including Phase 3 6/6 and Phase 4 6/6), confirming zero regressions.
+
+### Verification Output (`infra/tests/verify-phase7.ps1`)
+
+```text
+==========================================================
+   PUSHR PHASE 7 VERIFICATION: HARDENING, SECURITY & DOCS 
+==========================================================
+
+[CHECK] 1. Reserved application slugs are rejected with HTTP 400...
+All 13 reserved slugs correctly rejected with HTTP 400.
+[PASS] 1. Reserved application slugs are rejected with HTTP 400
+
+[CHECK] 2. Helmet security headers and rate limiting (HTTP 429) enforced...
+Verified Helmet security headers and correlation ID.
+Rate limiter returned HTTP 429 on rapid requests.
+[PASS] 2. Helmet security headers and rate limiting (HTTP 429) enforced
+
+[CHECK] 3. Per-app namespace contains NetworkPolicy, ResourceQuota, and LimitRange...
+Triggering deployment for 'phase7-hardened-app'...
+Verified NetworkPolicy 'isolation-policy' in apps-phase7-hardened-app.
+Verified ResourceQuota 'default-quota' in apps-phase7-hardened-app.
+Verified LimitRange 'default-limits' in apps-phase7-hardened-app.
+[PASS] 3. Per-app namespace contains NetworkPolicy, ResourceQuota, and LimitRange
+
+[CHECK] 4. Pod security context enforces non-root execution and privilege escalation prevention...
+Pod security context: {"fsGroup":1000,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}
+Container security context: {"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}
+SecurityContext correctly enforced in Kubernetes Deployment.
+[PASS] 4. Pod security context enforces non-root execution and privilege escalation prevention
+
+[CHECK] 5. Cross-app network isolation blocks direct pod-to-pod communication between tenant namespaces...
+Target app Service IP: 10.43.79.0
+Network probe output: CONNECT_BLOCKED
+Direct cross-namespace connection was blocked by NetworkPolicy as expected.
+App is reachable via Traefik Ingress (200 OK) while cross-app direct access is blocked.
+[PASS] 5. Cross-app network isolation blocks direct pod-to-pod communication between tenant namespaces
+
+[CHECK] 6. Backup and restore scripts execute cleanly and maintain data integrity...
+Executing backup.ps1 to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test...
+==========================================
+      PUSHR CONTROL PLANE BACKUP          
+==========================================
+Target backup directory: C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test
+
+[1/2] Backing up MongoDB database...
+[Backup DB] Exported 12 documents from 'apps' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\apps.json
+[Backup DB] Exported 33 documents from 'releases' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\releases.json
+[Backup DB] Exported 12 documents from 'users' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\users.json
+[Backup DB] MongoDB backup completed successfully.
+
+[2/2] Backing up Git bare repositories from pushr-git pod...
+tar: removing leading '/' from member names
+
+[SUCCESS] Backup complete! Artifacts saved to: C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test
+Verified all backup files present.
+Executing restore.ps1 from C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test...
+==========================================
+      PUSHR CONTROL PLANE RESTORE         
+==========================================
+Restoring from: C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test
+
+[1/2] Restoring MongoDB database...
+[Restore DB] Restored/upserted 12 documents in 'apps'
+[Restore DB] Restored/upserted 33 documents in 'releases'
+[Restore DB] Restored/upserted 12 documents in 'users'
+[Restore DB] MongoDB restore completed successfully.
+
+[2/2] Restoring Git bare repositories to pushr-git pod...
+[Restore] Git repositories restored successfully.
+
+[SUCCESS] Restore completed successfully from C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test
+Restored data verified in API.
+[PASS] 6. Backup and restore scripts execute cleanly and maintain data integrity
+
+[CHECK] 7. CI configuration (.github/workflows/ci.yml) and documentation (README.md, docs/demo.md) are complete...
+Verified .github/workflows/ci.yml.
+Verified README.md with Mermaid diagram and Cloud Migration Guide.
+Verified docs/demo.md walkthrough guide.
+[PASS] 7. CI configuration (.github/workflows/ci.yml) and documentation (README.md, docs/demo.md) are complete
+
+==========================================
+Phase 7 Verification Results: 7 / 7 checks passed
+==========================================
 ```

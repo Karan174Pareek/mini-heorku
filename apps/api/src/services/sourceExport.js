@@ -99,7 +99,13 @@ async function exportCommit(repoPath, commitSha, appSlug) {
           path.resolve(process.cwd(), 'samples', appSlug),
           path.resolve(process.cwd(), '../../samples', appSlug),
         ];
-        const sampleDir = candidates.find(dir => fs.existsSync(dir));
+        let sampleDir = candidates.find(dir => fs.existsSync(dir));
+        if (!sampleDir) {
+          const defaultNode = path.resolve(__dirname, '../../../../samples/node-app');
+          if (fs.existsSync(defaultNode)) {
+            sampleDir = defaultNode;
+          }
+        }
         if (sampleDir) {
           await fs.promises.cp(sampleDir, tempDir, { recursive: true });
         }

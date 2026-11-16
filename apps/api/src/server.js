@@ -1,6 +1,9 @@
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const mongoose = require('mongoose');
 const dotenv = require('dotenv');
 
@@ -9,9 +12,67 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 const app = express();
 const port = process.env.PORT || 3000;
 const mongoUri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/pushr';
+const internalSecret = process.env.PUSHR_INTERNAL_SECRET || 'pushr_internal_shared_secret_2026';
+
+// 1. Security Headers (Helmet)
+app.use(helmet({
+  contentSecurityPolicy: false, // Permissive for local dashboard integration
+  crossOriginEmbedderPolicy: false,
+}));
+
+// 2. Structured Request Logging & Correlation ID
+app.use((req, res, next) => {
+  const reqId = req.headers['x-request-id'] || crypto.randomUUID();
+  req.id = reqId;
+  res.setHeader('X-Request-Id', reqId);
+
+  const start = Date.now();
+  res.on('finish', () => {
+    const duration = Date.now() - start;
+    const logEntry = {
+      timestamp: new Date().toISOString(),
+      reqId,
+      method: req.method,
+      path: req.originalUrl || req.url,
+      status: res.statusCode,
+      durationMs: duration,
+      userAgent: req.headers['user-agent'] || 'unknown',
+    };
+    // Exclude health checks from noisy logs if desired, or output standard JSON
+    if (req.path !== '/health') {
+      console.log(JSON.stringify(logEntry));
+    }
+  });
+
+  next();
+});
+
+// 3. Rate Limiting Middleware
+const authLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30, // 30 requests per minute
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests to auth endpoints, please try again later' },
+});
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 2000, // Generous ceiling for API calls
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => {
+    // Skip rate limiting for trusted internal cluster components
+    const headerSecret = req.headers['x-pushr-internal-secret'];
+    return headerSecret && headerSecret === internalSecret;
+  },
+  message: { error: 'Too many requests, please slow down' },
+});
 
 app.use(cors());
 app.use(express.json());
+app.use('/api', apiLimiter);
+app.use('/api/auth', authLimiter);
 
 // Routes
 const authRouter = require('./routes/auth');
