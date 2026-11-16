@@ -22,6 +22,10 @@ const AppSchema = new mongoose.Schema({
     ref: 'Release',
     default: null,
   },
+  currentConfigVersion: {
+    type: Number,
+    default: 1,
+  },
   deployStatus: {
     type: String,
     enum: ['pending', 'deploying', 'deployed', 'failed'],

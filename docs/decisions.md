@@ -69,3 +69,23 @@ The Pushr Git server **always runs inside a Linux container** (and as a Kubernet
   - Shebangs use `#!/bin/sh` or `#!/usr/bin/env bash` supported in standard Alpine/Debian base images.
 - **Control Plane Notification**: The `post-receive` hook inside the container dispatches an HTTP POST to the control plane API (`http://pushr-api:3000/api/internal/releases/build`) passing the repository slug, old SHA, new SHA, and ref.
 
+---
+
+## ADR 4: In-Memory Per-App Mutation Lock & Versioned Config Secrets
+
+### Context
+Concurrent operations on the same application (e.g. rapid git pushes, config variable updates, manual or automated rollbacks) can trigger race conditions when modifying Kubernetes Deployments, Services, and Secrets. Additionally, environment variables containing sensitive credentials must be versioned, rollback-safe, and never exposed in logs or plaintext spec descriptions.
+
+### Decision
+1. **Per-App Mutation Lock**:
+   - All mutating operations (git push deployment, manual rollback, config update, auto-rollback) are serialized per application slug via an asynchronous in-memory mutex (`AppLock`).
+   - **Single-Instance Limitation**: The in-memory lock is scoped to the single running instance of the Pushr control plane API. In a distributed multi-replica deployment of the control plane, this lock would be replaced with a distributed lock manager (e.g., Redis Redlock or Kubernetes Lease objects).
+
+2. **Versioned Config Secrets**:
+   - Every configuration state change is immutable and stored as a dedicated Kubernetes Secret named `<slug>-env-v<N>` in the app's isolated namespace `apps-<slug>`.
+   - Application Deployments mount config via `envFrom: [{ secretRef: { name: '<slug>-env-v<N>' } }]`.
+   - Secret values are never exposed in Deployment manifests, `kubectl describe deployment` outputs, API logs, or `GET /config` API responses (which return variable keys only).
+   - Deployer and rollback logic restores both container image and config version atomically.
+   - Pushr retains the last 10 versioned Secrets per app, pruning older versions automatically.
+
+

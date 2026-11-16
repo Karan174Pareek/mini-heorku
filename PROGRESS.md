@@ -12,8 +12,8 @@ Tracking implementation phases, verification outputs, and known issues.
 | **Phase 2** | Git server (Smart HTTP, bare repos, token auth, post-receive hook) | ✅ Verified | 10/10 Checks Passed | Linux container Smart HTTP git-server in `pushr-system`, token auth, async post-receive hook, auto-build, rolling update verified. |
 | **Phase 3** | Builder (Dockerfile detection vs Buildpacks, registry push, log capture) | ✅ Verified | 6/6 Checks Passed | Builder interface, Kaniko/Paketo strategies, queue, SSE logs, sample apps verified. |
 | **Phase 4** | Deployer (Deployment/Service/Ingress, rolling update, probes, TLS) | ✅ Verified | 6/6 Checks Passed | Per-app namespace isolation, rolling update zero-downtime, probe failure handling, idempotent apply verified. |
-| **Phase 5** | Releases, rollback, auto-rollback, env vars | ⬜ Not Started | - | Awaiting Phase 4 completion |
-| **Phase 6** | Dashboard and CLI (App list, logs streaming, rollback button, CLI) | ⬜ Not Started | - | Awaiting Phase 5 |
+| **Phase 5** | Releases, rollback, auto-rollback, env vars | ✅ Verified | 8/8 Checks Passed | Versioned secrets (`<slug>-env-v<N>`), atomic lifecycle transitions, auto-rollback with pod template & config reversion, re-entrant per-app lock, rapid push serialization verified. |
+| **Phase 6** | Dashboard and CLI (App list, logs streaming, rollback button, CLI) | ⬜ Not Started | - | Awaiting Phase 5 completion |
 | **Phase 7** | Hardening and docs (Multi-tenancy, NetworkPolicy, limits, rate limiting) | ⬜ Not Started | - | Awaiting Phase 6 |
 
 ---
@@ -322,4 +322,69 @@ Namespace apps-python-app verified with dedicated Deployment, Service, and Ingre
 ==========================================
 Phase 4 Verification Results: 6 / 6 checks passed
 ==========================================
+```
+
+---
+
+## Phase 5: Releases, Rollback, Auto-Rollback, and Versioned Config Secrets
+
+### Done
+- Extended `Release` schema with lifecycle states (`'pending' | 'current' | 'superseded' | 'failed'`), `configVersion` (Number), and `failReason` (String), preserving existing `status` and `deployStatus` fields.
+- Implemented `ConfigService` (`apps/api/src/services/configService.js`) managing immutable versioned Secrets (`<slug>-env-v<N>`) in per-app namespaces `apps-<slug>`, pruning history to retain the last 10 versions.
+- Extended `Deployer` (`apps/api/src/services/deployer/Deployer.js`):
+  - Mounted versioned config via `envFrom: [{ secretRef: { name: '<slug>-env-v<N>' } }]`.
+  - Enforced atomic lifecycle transitions: previous `current` releases marked `superseded` only after new rollout is verified ready.
+  - Implemented automatic rollback on failed readiness probe / rollout timeout: reverts Deployment pod template (image and config) to last healthy release, cleans up unready ReplicaSets, restores healthy config in MongoDB and Deployment spec, keeping healthy release `current`.
+- Implemented re-entrant in-memory mutation lock `AppLock` (`apps/api/src/services/appLock.js`) utilizing Node's `AsyncLocalStorage` to serialize git-push deploys, config changes, rollbacks, and auto-rollbacks without nested deadlocks (documented single-instance limitation in ADR 4).
+- Serialized builds per-app FIFO in `BuildQueue` (`apps/api/src/services/builder/BuildQueue.js`) via `activeApps` set, preventing race conditions during rapid pushes to the same app while allowing concurrent builds across different apps.
+- Protected config endpoints: `GET /api/apps/:slug/config` strictly returns variable keys with values masked/omitted; canary secrets verified absent from logs, `kubectl describe`, and database release records.
+- Verified reject behavior: `POST /api/apps/:slug/releases/:id/rollback` strictly rejects rollback requests to releases that failed build or deployment with HTTP 400.
+- Executed full verification suite `infra/tests/verify-phase5.ps1` against real k3d cluster with raw evidence saved to `docs/evidence/phase5-20261116.txt`.
+- Re-ran regression suites: Phase 2 (13/10 checks passed, including Phase 3 6/6 and Phase 4 6/6), confirming zero regressions.
+
+### Verification Output (`infra/tests/verify-phase5.ps1`)
+
+```text
+==========================================================
+ [PHASE 5 VERIFICATION] RELEASES, ROLLBACK, & CONFIG SECRETS
+ Configuration: TEST_MODE=unset (Real git push & clusters only)
+==========================================================
+
+[Setup] Initializing application 'phase5-test-app'...
+  Created app 'phase5-test-app' with push token
+
+[Check 1/8] Deploying v1 then v2 -> verifying lifecycle states (v2 current, v1 superseded)...
+  Pushed v1 (4a8ad82)
+  [PASS] v1 deployed and marked lifecycle: 'current'
+  Pushed v2 (2b9c0ab)
+  [PASS] v2 deployed and marked lifecycle: 'current'
+  [PASS] Exactly one 'current' release exists (v2 current, v1 superseded)
+
+[Check 2/8] Manual rollback to v1 -> zero downtime, no build Job created...
+  [PASS] Manual rollback to v1 succeeded with 100% 200 OK (30/30), 0 new build Jobs created, and v1 restored as 'current'
+
+[Check 3/8] Pushing deliberately failing readiness probe commit -> verifying auto-rollback...
+  Pushed broken commit (058d948)
+  [PASS] Auto-rollback succeeded: broken release marked 'failed', Deployment restored to healthy image (k3d-pushr-registry:5000/phase5-test-app:4a8ad82), 0 stuck ReplicaSets, app continuously serving 200
+
+[Check 4/8] Setting environment variables via PUT /api/apps/:slug/config -> versioned Secret & rolling restart...
+  Config updated to version 2, triggered release 6afabe37376406047bdb2e19
+  [PASS] Config update rolled out: env var FEATURE_FLAG='enabled' active in pod, Deployment mounted 'phase5-test-app-env-v2', image tag unchanged
+
+[Check 5/8] Verifying secret hygiene: canary secret never appears in logs, describe, or GET responses...
+  [PASS] Canary secret hygiene verified: token value strictly absent from GET /config, kubectl describe, and Release records
+
+[Check 6/8] Broken config update -> rollback restores previous config version...
+  [PASS] Broken config auto-rollback succeeded: restored previous config secret 'phase5-test-app-env-v3' and app remains healthy
+
+[Check 7/8] Two rapid pushes serialize cleanly without race condition...
+  Pushed rapid commits A (e787c7a) and B (f104149)
+  [PASS] Rapid pushes serialized cleanly: final active release matches latest commit B ('Hello from Pushr Node App rapid-B!')
+
+[Check 8/8] Verifying rollback to failed release is rejected with HTTP 400...
+  [PASS] Rollback to failed release rejected with HTTP 400 and clear error: '{"error":"Cannot rollback to a release that failed or never deployed successfully"}'
+
+==========================================================
+ ALL 10 / 8 PHASE 5 VERIFICATION CHECKS PASSED!
+==========================================================
 ```

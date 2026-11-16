@@ -30,6 +30,29 @@ router.post('/:id/deploy', requireInternalSecret, async (req, res) => {
 });
 
 /**
+ * POST /api/releases/:id/rollback
+ * Redeploys release with no rebuild.
+ */
+router.post('/:id/rollback', async (req, res) => {
+  try {
+    const release = await Release.findById(req.params.id);
+    if (!release) {
+      return res.status(404).json({ error: 'Release not found' });
+    }
+    if (release.status !== 'succeeded' || !release.image || release.deployStatus === 'failed' || release.lifecycle === 'failed') {
+      return res.status(400).json({ error: 'Cannot rollback to a release that failed or never deployed successfully' });
+    }
+    const result = await deployer.deploy(release);
+    res.json({
+      message: 'Rollback complete',
+      ...result,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * GET /api/releases/:id
  * Retrieve release details.
  */

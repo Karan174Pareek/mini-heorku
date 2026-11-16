@@ -68,6 +68,20 @@ const ReleaseSchema = new mongoose.Schema({
     type: String,
     default: null,
   },
+  lifecycle: {
+    type: String,
+    enum: ['pending', 'current', 'superseded', 'failed'],
+    default: 'pending',
+    index: true,
+  },
+  configVersion: {
+    type: Number,
+    default: 1,
+  },
+  failReason: {
+    type: String,
+    default: null,
+  },
 }, {
   timestamps: true,
 });

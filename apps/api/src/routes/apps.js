@@ -5,6 +5,9 @@ const App = require('../models/App');
 const Release = require('../models/Release');
 const { getAppsApi } = require('../services/k8s');
 const gitServerClient = require('../services/gitServerClient');
+const appLock = require('../services/appLock');
+const configService = require('../services/configService');
+const deployer = require('../services/deployer/Deployer');
 
 /**
  * POST /api/apps
@@ -31,6 +34,7 @@ router.post('/', async (req, res) => {
       slug,
       gitTokenHash: tokenHash,
       envVars: {},
+      currentConfigVersion: 1,
     });
     await app.save();
 
@@ -75,6 +79,7 @@ router.get('/:slug', async (req, res) => {
     res.json({
       slug: app.slug,
       currentRelease: app.currentRelease,
+      currentConfigVersion: app.currentConfigVersion || 1,
       deployStatus: app.deployStatus,
       deployedAt: app.deployedAt,
       url: `https://${app.slug}.pushr.localhost`,
@@ -88,7 +93,7 @@ router.get('/:slug', async (req, res) => {
 
 /**
  * GET /api/apps/:slug/releases
- * Lists releases for an app, newest first.
+ * Lists releases for an app, newest first. Preserves metadata for at least the last 10 releases.
  */
 router.get('/:slug/releases', async (req, res) => {
   try {
@@ -98,6 +103,211 @@ router.get('/:slug/releases', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+/**
+ * POST /api/apps/:slug/releases/:id/rollback
+ * Manual rollback: redeploys the target release image and config version with NO rebuild Job.
+ * Rolled-back release becomes current, previous becomes superseded.
+ * Rejects rollback to releases that never built successfully with HTTP 400.
+ */
+router.post('/:slug/releases/:id/rollback', async (req, res) => {
+  const { slug, id } = req.params;
+  try {
+    return await appLock.withLock(slug, async () => {
+      const app = await App.findOne({ slug });
+      if (!app) {
+        return res.status(404).json({ error: 'App not found' });
+      }
+
+      const release = await Release.findById(id);
+      if (!release || release.appSlug !== slug) {
+        return res.status(404).json({ error: 'Release not found for this app' });
+      }
+
+      // Reject rollback to a release that failed build or deploy
+      if (release.status !== 'succeeded' || !release.image || release.deployStatus === 'failed' || release.lifecycle === 'failed') {
+        return res.status(400).json({
+          error: 'Cannot rollback to a release that failed or never deployed successfully',
+        });
+      }
+
+      // Redeploy stored image & config with NO rebuild
+      const deployResult = await deployer.deploy(release);
+
+      return res.json({
+        message: 'Rollback complete',
+        appSlug: slug,
+        releaseId: release._id,
+        status: release.deployStatus,
+        lifecycle: release.lifecycle,
+        configVersion: release.configVersion,
+        ...deployResult,
+      });
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /api/apps/:slug/config
+ * Returns keys only; values are never exposed.
+ */
+router.get('/:slug/config', async (req, res) => {
+  const { slug } = req.params;
+  try {
+    const app = await App.findOne({ slug });
+    if (!app) {
+      return res.status(404).json({ error: 'App not found' });
+    }
+    const version = app.currentConfigVersion || 1;
+    const keys = await configService.getConfigKeys(slug, version);
+    return res.json({
+      appSlug: slug,
+      configVersion: version,
+      keys,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * PUT /api/apps/:slug/config
+ * Sets or updates configuration variables, creates a new Secret version `<slug>-env-v<N>`,
+ * and triggers a rolling restart with a new release record referencing the new config version.
+ * Secret values never appear in logs.
+ */
+router.put('/:slug/config', async (req, res) => {
+  const { slug } = req.params;
+  const updates = req.body.envVars || req.body || {};
+  try {
+    return await appLock.withLock(slug, async () => {
+      let app = await App.findOne({ slug });
+      if (!app) {
+        return res.status(404).json({ error: 'App not found' });
+      }
+
+      const currentMap = app.envVars ? (typeof app.envVars.entries === 'function' ? Object.fromEntries(app.envVars.entries()) : app.envVars) : {};
+      const newMap = { ...currentMap };
+      for (const [k, v] of Object.entries(updates)) {
+        if (v !== undefined && v !== null) {
+          newMap[k] = String(v);
+        }
+      }
+      const nextVersion = (app.currentConfigVersion || 1) + 1;
+
+      // Save versioned Secret in K8s for nextVersion
+      await configService.saveConfigVersion(slug, nextVersion, newMap);
+
+      let newRelease = null;
+      if (app.currentRelease) {
+        const currentRel = await Release.findById(app.currentRelease);
+        if (currentRel && currentRel.image) {
+          newRelease = new Release({
+            appSlug: slug,
+            commitSha: currentRel.commitSha,
+            shortSha: currentRel.shortSha,
+            ref: currentRel.ref,
+            strategy: currentRel.strategy,
+            image: currentRel.image,
+            digest: currentRel.digest,
+            configVersion: nextVersion,
+            status: 'succeeded',
+            deployStatus: 'deploying',
+            lifecycle: 'pending',
+          });
+          await newRelease.save();
+
+          // deployer.deploy will handle updating app.envVars and app.currentConfigVersion on success,
+          // or autoRollback will restore healthy release and healthy config on failure
+          await deployer.deploy(newRelease);
+        }
+      } else {
+        app.envVars = newMap;
+        app.currentConfigVersion = nextVersion;
+        await app.save();
+      }
+
+      const keys = Object.keys(newMap);
+      return res.json({
+        message: 'Configuration updated successfully',
+        configVersion: nextVersion,
+        keys,
+        releaseId: newRelease ? newRelease._id : null,
+      });
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * DELETE /api/apps/:slug/config/:key and DELETE /api/apps/:slug/config
+ * Removes an env var, increments config version, and triggers a rolling update.
+ */
+const handleConfigDelete = async (req, res) => {
+  const { slug } = req.params;
+  const keyToDelete = req.params.key || req.body.key || req.query.key;
+  if (!keyToDelete) {
+    return res.status(400).json({ error: 'Key to delete is required' });
+  }
+
+  try {
+    return await appLock.withLock(slug, async () => {
+      let app = await App.findOne({ slug });
+      if (!app) {
+        return res.status(404).json({ error: 'App not found' });
+      }
+
+      const currentMap = app.envVars ? (typeof app.envVars.entries === 'function' ? Object.fromEntries(app.envVars.entries()) : app.envVars) : {};
+      delete currentMap[keyToDelete];
+      const nextVersion = (app.currentConfigVersion || 1) + 1;
+
+      // Save versioned Secret in K8s for nextVersion
+      await configService.saveConfigVersion(slug, nextVersion, currentMap);
+
+      let newRelease = null;
+      if (app.currentRelease) {
+        const currentRel = await Release.findById(app.currentRelease);
+        if (currentRel && currentRel.image) {
+          newRelease = new Release({
+            appSlug: slug,
+            commitSha: currentRel.commitSha,
+            shortSha: currentRel.shortSha,
+            ref: currentRel.ref,
+            strategy: currentRel.strategy,
+            image: currentRel.image,
+            digest: currentRel.digest,
+            configVersion: nextVersion,
+            status: 'succeeded',
+            deployStatus: 'deploying',
+            lifecycle: 'pending',
+          });
+          await newRelease.save();
+
+          await deployer.deploy(newRelease);
+        }
+      } else {
+        app.envVars = currentMap;
+        app.currentConfigVersion = nextVersion;
+        await app.save();
+      }
+
+      return res.json({
+        message: `Key '${keyToDelete}' deleted`,
+        configVersion: nextVersion,
+        keys: Object.keys(currentMap),
+        releaseId: newRelease ? newRelease._id : null,
+      });
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
+router.delete('/:slug/config/:key', handleConfigDelete);
+router.delete('/:slug/config', handleConfigDelete);
 
 /**
  * GET /api/apps/:slug/status

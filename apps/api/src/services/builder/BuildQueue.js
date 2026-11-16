@@ -15,6 +15,7 @@ class BuildQueue extends EventEmitter {
     this.dockerfileBuilder = new DockerfileBuilder();
     this.buildpackBuilder = new BuildpackBuilder();
     this.activeWorkspaces = new Map(); // releaseId -> workspaceDir for tarball downloads
+    this.activeApps = new Set(); // tracks apps currently executing a build
   }
 
   /**
@@ -36,6 +37,7 @@ class BuildQueue extends EventEmitter {
 
     if (existing) {
       release.status = 'succeeded';
+      release.lifecycle = 'pending';
       release.image = existing.image;
       release.digest = existing.digest;
       release.strategy = existing.strategy;
@@ -74,11 +76,19 @@ class BuildQueue extends EventEmitter {
       return;
     }
 
-    const { release, repoPath } = this.queue.shift();
+    // Find the next build item whose app is not already building
+    const idx = this.queue.findIndex((item) => !this.activeApps.has(item.release.appSlug));
+    if (idx === -1) {
+      return;
+    }
+
+    const { release, repoPath } = this.queue.splice(idx, 1)[0];
     this.runningCount++;
+    this.activeApps.add(release.appSlug);
 
     this.runBuild(release, repoPath).finally(() => {
       this.runningCount--;
+      this.activeApps.delete(release.appSlug);
       this.processNext();
     });
   }
@@ -145,6 +155,8 @@ class BuildQueue extends EventEmitter {
       });
     } catch (err) {
       release.status = 'failed';
+      release.lifecycle = 'failed';
+      release.failReason = err.message;
       release.error = err.message;
       appendLog(`\n[Pushr Builder ERROR] ${err.message}\n`);
       release.buildLog = fullLog;

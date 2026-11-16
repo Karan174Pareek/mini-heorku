@@ -24,12 +24,17 @@ const handleBuild = async (req, res) => {
     const reposBase = process.env.REPOS_PATH || path.join(process.cwd(), 'repos');
     const repoPath = path.join(reposBase, `${appSlug}.git`);
 
+    const app = await App.findOne({ slug: appSlug });
+    const configVersion = app?.currentConfigVersion || 1;
+
     const release = new Release({
       appSlug,
       commitSha,
       shortSha,
       ref: ref || 'refs/heads/main',
       status: 'queued',
+      lifecycle: 'pending',
+      configVersion,
       strategy: 'dockerfile', // updated dynamically by queue
     });
     await release.save();

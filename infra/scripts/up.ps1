@@ -76,4 +76,15 @@ $issuerFile = Join-Path $PSScriptRoot "..\manifests\cert-manager\cluster-issuer.
 Start-Sleep -Seconds 3
 kubectl apply -f $issuerFile
 
+Write-Host "==> Ensuring builder images are pre-loaded into k3d-pushr..." -ForegroundColor Cyan
+$builderImages = @(
+    "curlimages/curl:8.10.1",
+    "gcr.io/kaniko-project/executor:v1.23.2-debug",
+    "paketobuildpacks/builder-jammy-base:latest"
+)
+foreach ($img in $builderImages) {
+    Write-Host "  Importing $img..." -ForegroundColor Gray
+    k3d image import $img -c pushr
+}
+
 Write-Host "==> Infrastructure bootstrap complete! Traefik, registry:5001, and cert-manager are ready." -ForegroundColor Green
