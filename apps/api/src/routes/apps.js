@@ -42,8 +42,8 @@ function verifyAppOwnership(app, req) {
 router.post('/', optionalAuth, async (req, res) => {
   try {
     const { slug } = req.body;
-    if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
-      return res.status(400).json({ error: 'Valid slug (lowercase alphanumeric with hyphens) is required' });
+    if (!slug || typeof slug !== 'string' || slug.length > 63 || !/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(slug)) {
+      return res.status(400).json({ error: 'Valid slug required: 1-63 lowercase alphanumeric characters and hyphens, starting and ending with an alphanumeric character (no uppercase, underscores, or unicode)' });
     }
 
     if (RESERVED_SLUGS.has(slug)) {

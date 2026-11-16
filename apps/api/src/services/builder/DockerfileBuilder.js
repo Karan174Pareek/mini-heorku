@@ -109,6 +109,16 @@ class DockerfileBuilder extends Builder {
                   '--cache=true',
                   '--verbosity=info',
                 ],
+                resources: {
+                  requests: {
+                    cpu: '200m',
+                    memory: '256Mi',
+                  },
+                  limits: {
+                    cpu: '2000m',
+                    memory: '2048Mi',
+                  },
+                },
                 volumeMounts: [
                   {
                     name: 'workspace',

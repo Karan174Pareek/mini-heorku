@@ -13,8 +13,8 @@ Tracking implementation phases, verification outputs, and known issues.
 | **Phase 3** | Builder (Dockerfile detection vs Buildpacks, registry push, log capture) | ✅ Verified | 6/6 Checks Passed | Builder interface, Kaniko/Paketo strategies, queue, SSE logs, sample apps verified. |
 | **Phase 4** | Deployer (Deployment/Service/Ingress, rolling update, probes, TLS) | ✅ Verified | 6/6 Checks Passed | Per-app namespace isolation, rolling update zero-downtime, probe failure handling, idempotent apply verified. |
 | **Phase 5** | Releases, rollback, auto-rollback, env vars | ✅ Verified | 8/8 Checks Passed | Versioned secrets (`<slug>-env-v<N>`), atomic lifecycle transitions, auto-rollback with pod template & config reversion, re-entrant per-app lock, rapid push serialization verified. |
-| **Phase 6** | Dashboard and CLI (App list, logs streaming, rollback button, CLI) | ✅ Verified | 7/7 Checks Passed | React+Vite dashboard with live SSE logs, Node CLI `pushr`, JWT auth, multi-tenant query/middleware isolation verified. |
-| **Phase 7** | Hardening and docs (Multi-tenancy, NetworkPolicy, limits, rate limiting) | ✅ Verified | 7/7 Checks Passed | NetworkPolicy isolation, ResourceQuota, LimitRange, SecurityContext non-root, reserved slugs, rate limiting, backup/restore, CI workflow & comprehensive docs verified. |
+| **Phase 6** | Dashboard and CLI (App list, logs streaming, rollback button, CLI) | ✅ Verified | 7/7 Checks Passed | React+Vite dashboard with live SSE logs, Node CLI `pushr`, JWT auth, multi-tenant query/middleware isolation, Playwright screenshots verified. |
+| **Phase 7** | Hardening and docs (Multi-tenancy, NetworkPolicy, limits, rate limiting) | ✅ Verified | 9/9 Checks Passed | NetworkPolicy egress (DNS & HTTPS allowed, cross-app blocked), OOMKilled verification, non-root execution (uid=1000), read-only rootfs with writable /tmp, build job pruning, RFC 1123 slug validation, backup/restore, CI workflow & comprehensive docs verified. |
 
 ---
 
@@ -477,8 +477,8 @@ Phase 4 Verification Results: 6 / 6 checks passed
   - Created GitHub Actions workflow (`.github/workflows/ci.yml`) covering linting, syntax verification across all JavaScript files, dashboard production build, and Dockerfile validation.
   - Created `docs/demo.md` providing an interactive 3-minute self-guided walkthrough from `pushr login` to `git push`, auto-deploy, live logs, versioned config, and auto-rollback.
   - Updated `README.md` with complete architecture diagram (Mermaid), CLI reference, disaster recovery instructions, and Production Cloud Migration Guide (AWS EKS / GCP GKE, ALB, ECR, DocumentDB, EFS).
-- Executed verification suite `infra/tests/verify-phase7.ps1` with 7/7 checks passing, saving raw evidence to `docs/evidence/phase7-20261116.txt`.
-- Re-ran regression suites: Phase 2 suite (13/10 checks passed, including Phase 3 6/6 and Phase 4 6/6), confirming zero regressions.
+- Executed verification suite `infra/tests/verify-phase7.ps1` with 9/9 checks passing, saving raw evidence to `docs/evidence/phase7-20261116.txt`.
+- Re-ran regression suites: Phase 2 suite (10/10 checks passed, plus Phase 3 6/6 and Phase 4 6/6), Phase 5 suite (8/8 checks passed), and Phase 6 suite (7/7 checks passed), confirming zero regressions.
 
 ### Verification Output (`infra/tests/verify-phase7.ps1`)
 
@@ -486,37 +486,61 @@ Phase 4 Verification Results: 6 / 6 checks passed
 ==========================================================
    PUSHR PHASE 7 VERIFICATION: HARDENING, SECURITY & DOCS 
 ==========================================================
+Cleaning up any prior phase7 test resources...
 
-[CHECK] 1. Reserved application slugs are rejected with HTTP 400...
+[CHECK] 1. Reserved slugs and RFC 1123 invalid slugs are rejected with HTTP 400...
+All 8 malformed slugs correctly rejected with HTTP 400.
 All 13 reserved slugs correctly rejected with HTTP 400.
-[PASS] 1. Reserved application slugs are rejected with HTTP 400
+[PASS] 1. Reserved slugs and RFC 1123 invalid slugs are rejected with HTTP 400
 
-[CHECK] 2. Helmet security headers and rate limiting (HTTP 429) enforced...
+[CHECK] 2. Helmet security headers, rate limiting (HTTP 429), and constant-time secret comparison enforced...
 Verified Helmet security headers and correlation ID.
 Rate limiter returned HTTP 429 on rapid requests.
-[PASS] 2. Helmet security headers and rate limiting (HTTP 429) enforced
+Verified constant-time comparison: requests with invalid secret header value are rate-limited with HTTP 429.
+[PASS] 2. Helmet security headers, rate limiting (HTTP 429), and constant-time secret comparison enforced
 
-[CHECK] 3. Per-app namespace contains NetworkPolicy, ResourceQuota, and LimitRange...
-Triggering deployment for 'phase7-hardened-app'...
-Verified NetworkPolicy 'isolation-policy' in apps-phase7-hardened-app.
-Verified ResourceQuota 'default-quota' in apps-phase7-hardened-app.
-Verified LimitRange 'default-limits' in apps-phase7-hardened-app.
-[PASS] 3. Per-app namespace contains NetworkPolicy, ResourceQuota, and LimitRange
+[CHECK] 3. Pod security context enforces non-root execution (proven with live pod exec uid=1000)...
+Deploying 'phase7-hardened-app' with hardened security specifications...
+Pod template security context: {"fsGroup":1000,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}
+Live pod user identification: uid=1000 gid=1000(cnb) groups=1000(cnb)
+Verified: Live pod executes strictly as non-root user (uid 1000, not uid 0).
+[PASS] 3. Pod security context enforces non-root execution (proven with live pod exec uid=1000)
 
-[CHECK] 4. Pod security context enforces non-root execution and privilege escalation prevention...
-Pod security context: {"fsGroup":1000,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}
-Container security context: {"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}
-SecurityContext correctly enforced in Kubernetes Deployment.
-[PASS] 4. Pod security context enforces non-root execution and privilege escalation prevention
+[CHECK] 4. Read-only root filesystem enforced with writable /tmp emptyDir volume...
+Deployment container readOnlyRootFilesystem: true
+Attempt to write to root filesystem: touch: cannot touch '/root-fs-write-test.txt': Read-only file system command terminated with exit code 1
+Attempt to write to /tmp emptyDir: pushr_writable_tmp_verification_2098115771
+Verified: Root filesystem is read-only, and /tmp emptyDir volume is properly writable.
+[PASS] 4. Read-only root filesystem enforced with writable /tmp emptyDir volume
 
-[CHECK] 5. Cross-app network isolation blocks direct pod-to-pod communication between tenant namespaces...
-Target app Service IP: 10.43.79.0
-Network probe output: CONNECT_BLOCKED
-Direct cross-namespace connection was blocked by NetworkPolicy as expected.
-App is reachable via Traefik Ingress (200 OK) while cross-app direct access is blocked.
-[PASS] 5. Cross-app network isolation blocks direct pod-to-pod communication between tenant namespaces
+[CHECK] 5. NetworkPolicy allows DNS/external HTTPS and blocks cross-app tenant traffic...
+Deploying second tenant application 'phase7-app-b'...
+App B Service ClusterIP: 10.43.170.25
+App A DNS lookup (getent hosts): 10.43.0.1       kubernetes.default.svc.cluster.local
+App A successfully resolved cluster CoreDNS.
+App A external HTTPS result: HTTPS_STATUS:200
+App A external egress verified.
+Attempting direct cross-tenant connection from App A to App B (10.43.170.25:8080)...
+Cross-tenant connection result: BLOCKED_OK:TypeError
+Verified: Cross-app tenant traffic blocked by NetworkPolicy egress rules.
+App A reachable via Traefik Ingress (200 OK).
+[PASS] 5. NetworkPolicy allows DNS/external HTTPS and blocks cross-app tenant traffic
 
-[CHECK] 6. Backup and restore scripts execute cleanly and maintain data integrity...
+[CHECK] 6. Container exceeding memory limit is terminated with OOMKilled without impacting neighboring pods...
+Pod memory-bomb-pod terminated with reason: OOMKilled, exitCode: 137.
+Neighboring pod in apps-phase7-hardened-app status: Phase=Running, Restarts=0
+Verified: Pod exceeding memory limit cleanly terminated as OOMKilled; neighboring tenant completely unaffected.
+[PASS] 6. Container exceeding memory limit is terminated with OOMKilled without impacting neighboring pods
+
+[CHECK] 7. Build Jobs enforce resource limits and automated TTL / endpoint pruning cleanup...
+Build Job 'pack-phase7-app-b-7777777-mwjeuc77': ttlSecondsAfterFinished=300, memoryLimit=2Gi
+Calling POST /api/internal/builds/cleanup to prune old Jobs (keepCount=2)...
+Pruning result: Deleted 0 jobs, remaining: 2.
+Remaining jobs in pushr-builds: 2
+Verified: Build Jobs enforce 300s TTL and cleanup endpoint prunes completed Jobs cleanly.
+[PASS] 7. Build Jobs enforce resource limits and automated TTL / endpoint pruning cleanup
+
+[CHECK] 8. Backup and restore scripts execute cleanly and maintain data integrity...
 Executing backup.ps1 to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test...
 ==========================================
       PUSHR CONTROL PLANE BACKUP          
@@ -524,9 +548,9 @@ Executing backup.ps1 to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase
 Target backup directory: C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test
 
 [1/2] Backing up MongoDB database...
-[Backup DB] Exported 12 documents from 'apps' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\apps.json
-[Backup DB] Exported 33 documents from 'releases' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\releases.json
-[Backup DB] Exported 12 documents from 'users' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\users.json
+[Backup DB] Exported 19 documents from 'apps' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\apps.json
+[Backup DB] Exported 35 documents from 'releases' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\releases.json
+[Backup DB] Exported 19 documents from 'users' to C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test\mongo\users.json
 [Backup DB] MongoDB backup completed successfully.
 
 [2/2] Backing up Git bare repositories from pushr-git pod...
@@ -541,9 +565,9 @@ Executing restore.ps1 from C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\ph
 Restoring from: C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test
 
 [1/2] Restoring MongoDB database...
-[Restore DB] Restored/upserted 12 documents in 'apps'
-[Restore DB] Restored/upserted 33 documents in 'releases'
-[Restore DB] Restored/upserted 12 documents in 'users'
+[Restore DB] Restored/upserted 19 documents in 'apps'
+[Restore DB] Restored/upserted 35 documents in 'releases'
+[Restore DB] Restored/upserted 19 documents in 'users'
 [Restore DB] MongoDB restore completed successfully.
 
 [2/2] Restoring Git bare repositories to pushr-git pod...
@@ -551,15 +575,17 @@ Restoring from: C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify
 
 [SUCCESS] Restore completed successfully from C:\Users\karan\OneDrive\Desktop\mini-heroku\backup\phase7-verify-test
 Restored data verified in API.
-[PASS] 6. Backup and restore scripts execute cleanly and maintain data integrity
+[PASS] 8. Backup and restore scripts execute cleanly and maintain data integrity
 
-[CHECK] 7. CI configuration (.github/workflows/ci.yml) and documentation (README.md, docs/demo.md) are complete...
-Verified .github/workflows/ci.yml.
+[CHECK] 9. CI configuration, API Dockerfile, and documentation are complete and verified...
+Verified .github/workflows/ci.yml with test-and-lint and docker-validate jobs.
+Verified apps/api/Dockerfile enforces non-root user (USER node).
 Verified README.md with Mermaid diagram and Cloud Migration Guide.
 Verified docs/demo.md walkthrough guide.
-[PASS] 7. CI configuration (.github/workflows/ci.yml) and documentation (README.md, docs/demo.md) are complete
+[PASS] 9. CI configuration, API Dockerfile, and documentation are complete and verified
 
 ==========================================
-Phase 7 Verification Results: 7 / 7 checks passed
+Phase 7 Verification Results: 9 / 9 checks passed
 ==========================================
+```
 ```

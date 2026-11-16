@@ -125,6 +125,57 @@ node apps/cli/bin/pushr.js rollback my-app <RELEASE_ID>
 
 ---
 
+## Web Dashboard
+
+Pushr includes a React + Vite dashboard styled with Tailwind CSS, offering real-time visibility into your deployments, live build and application logs via SSE, environment variable management, and one-click rollbacks:
+
+| 1. Authentication | 2. Applications Dashboard |
+|:---:|:---:|
+| ![Login Screen](docs/evidence/screenshots/01-login.png) | ![Dashboard Overview](docs/evidence/screenshots/02-dashboard-home.png) |
+
+| 3. App Creation & Deployments | 4. Live Log Streaming |
+|:---:|:---:|
+| ![App Created](docs/evidence/screenshots/03-app-created.png) | ![Live Log Streaming](docs/evidence/screenshots/04-live-logs.png) |
+
+| 5. Configuration & Releases | 6. Instant One-Click Rollback |
+|:---:|:---:|
+| ![Configuration and Releases](docs/evidence/screenshots/05-config-release.png) | ![Rollback Modal](docs/evidence/screenshots/06-rollback-modal.png) |
+
+| 7. Rollback Completed |
+|:---:|
+| ![Rollback Succeeded](docs/evidence/screenshots/07-rollback-success.png) |
+
+---
+
+## Verification Evidence & Documentation
+
+Every phase in Pushr is backed by automated, reproducible verification test suites executed against live Kubernetes infrastructure:
+
+- **Architectural Decision Records**: [docs/decisions.md](docs/decisions.md) (ADR 0001 through ADR 0008)
+- **Interactive Walkthrough Guide**: [docs/demo.md](docs/demo.md)
+- **Phase 1 Verification**: [docs/evidence/phase1-20261115.txt](docs/evidence/phase1-20261115.txt) — 4 / 4 checks passed (Cluster, Traefik, cert-manager, registry)
+- **Phase 2 Verification**: [docs/evidence/phase2-20261116.txt](docs/evidence/phase2-20261116.txt) — 10 / 10 checks passed (Smart HTTP git server, token auth, async post-receive hook, auto-deploy)
+- **Phase 3 Verification**: [docs/evidence/phase2-20261116.txt](docs/evidence/phase2-20261116.txt) — 6 / 6 checks passed (Kaniko & Paketo build strategies, registry push, SSE logs)
+- **Phase 4 Verification**: [docs/evidence/phase2-20261116.txt](docs/evidence/phase2-20261116.txt) — 6 / 6 checks passed (Per-app namespace isolation, zero-downtime rolling update, failed probe detection, idempotent apply)
+- **Phase 5 Verification**: [docs/evidence/phase5-20261116.txt](docs/evidence/phase5-20261116.txt) — 8 / 8 checks passed (Versioned config secrets, auto-rollback, deployment mutation lock, rapid push serialization)
+- **Phase 6 Verification**: [docs/evidence/phase6-20261116.txt](docs/evidence/phase6-20261116.txt) — 7 / 7 checks passed (JWT auth, multi-tenant isolation, CLI flow, dashboard production build)
+- **Phase 7 Verification**: [docs/evidence/phase7-20261116.txt](docs/evidence/phase7-20261116.txt) — 9 / 9 checks passed (NetworkPolicy egress, OOMKilled verification, non-root execution, read-only rootfs, resource limits, slug validation, backup/restore, CI)
+- **CLI Flow Evidence**: [docs/evidence/cli-flow.txt](docs/evidence/cli-flow.txt)
+- **Demo Script Execution**: [docs/evidence/demo-run.txt](docs/evidence/demo-run.txt)
+
+---
+
+## Known Limitations
+
+Pushr is engineered as a robust, developer-first local PaaS. When deploying outside a development workstation, keep the following known tradeoffs in mind:
+
+1. **In-Memory Per-App Mutation Locks (`AppLock`)**: Deployments, rollbacks, and config changes are serialized per application using an in-process JavaScript mutex. For high availability horizontally scaled API replicas, replace this with a distributed lock mechanism such as **Redis Redlock** or the **Kubernetes Lease API**.
+2. **Single-Node Local Cluster (`k3d`)**: The default setup runs on a single Docker-based k3s control-plane node. Pod scheduling, resource quotas, and CPU/memory contention share the local machine's Docker engine.
+3. **Local Container Registry**: Images are pushed to an insecure local registry container (`localhost:5001` on host, `k3d-pushr-registry:5000` in cluster). In production, configure an authenticated external registry (AWS ECR, GCP Artifact Registry, or Harbor) with IAM Workload Identity.
+4. **Local Ephemeral Git Repos**: Git bare repositories are stored on a local Kubernetes PersistentVolume (`/repos`). In a multi-node production deployment, back this with a distributed shared file system (AWS EFS or GCP Filestore) so any Git server pod can access repositories across availability zones.
+
+---
+
 ## Backup & Disaster Recovery
 
 Pushr includes standalone automated backup and restore workflows:

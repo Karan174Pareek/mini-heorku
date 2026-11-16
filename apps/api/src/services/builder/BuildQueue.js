@@ -170,6 +170,35 @@ class BuildQueue extends EventEmitter {
       if (sourceContext && sourceContext.cleanup) {
         await sourceContext.cleanup();
       }
+      this.pruneCompletedJobs().catch(() => {});
+    }
+  }
+
+  /**
+   * Prunes old finished build Jobs and associated pods to maintain clean cluster state.
+   */
+  async pruneCompletedJobs(namespace = process.env.BUILDS_NAMESPACE || 'pushr-builds', keepCount = 5) {
+    try {
+      const { getBatchApi } = require('../k8s');
+      const batchApi = await getBatchApi();
+      const res = await batchApi.listNamespacedJob({ namespace });
+      const items = res.body?.items || res.items || [];
+      const finishedJobs = items.filter((j) => (j.status?.succeeded > 0 || j.status?.failed > 0));
+      finishedJobs.sort((a, b) => new Date(b.status?.completionTime || b.metadata?.creationTimestamp) - new Date(a.status?.completionTime || a.metadata?.creationTimestamp));
+
+      const toDelete = finishedJobs.slice(keepCount);
+      for (const job of toDelete) {
+        try {
+          await batchApi.deleteNamespacedJob({
+            name: job.metadata.name,
+            namespace,
+            propagationPolicy: 'Background',
+          });
+        } catch (_) {}
+      }
+      return { deletedCount: toDelete.length, remainingCount: items.length - toDelete.length };
+    } catch (err) {
+      return { deletedCount: 0, error: err.message };
     }
   }
 

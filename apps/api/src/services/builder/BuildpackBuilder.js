@@ -136,7 +136,16 @@ class BuildpackBuilder extends Builder {
                       value: '0.13',
                     },
                   ],
-
+                  resources: {
+                    requests: {
+                      cpu: '200m',
+                      memory: '256Mi',
+                    },
+                    limits: {
+                      cpu: '2000m',
+                      memory: '2048Mi',
+                    },
+                  },
                   volumeMounts: [
                     {
                       name: 'workspace',

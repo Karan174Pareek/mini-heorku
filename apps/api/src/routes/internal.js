@@ -159,4 +159,18 @@ router.post('/auth/verify', requireInternalSecret, async (req, res) => {
   }
 });
 
+/**
+ * POST /api/internal/builds/cleanup
+ * Prunes old finished build Jobs and pods.
+ */
+router.post('/builds/cleanup', requireInternalSecret, async (req, res) => {
+  try {
+    const keepCount = parseInt(req.body?.keepCount || '5', 10);
+    const result = await buildQueue.pruneCompletedJobs(process.env.BUILDS_NAMESPACE || 'pushr-builds', keepCount);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

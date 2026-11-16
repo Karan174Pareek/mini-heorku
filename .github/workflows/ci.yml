@@ -58,6 +58,10 @@ jobs:
         run: |
           docker build -t pushr-git-server:test -f apps/git-server/Dockerfile .
 
+      - name: Build API Control Plane Image
+        run: |
+          docker build -t pushr-api:test -f apps/api/Dockerfile apps/api
+
       - name: Build Sample Python App Image
         run: |
           docker build -t sample-python-app:test -f samples/python-app/Dockerfile samples/python-app

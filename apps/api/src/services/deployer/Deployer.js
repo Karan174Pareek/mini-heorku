@@ -56,17 +56,30 @@ class Deployer {
               fsGroup: 1000,
             },
             terminationGracePeriodSeconds: 30,
+            volumes: [
+              {
+                name: 'tmp-volume',
+                emptyDir: {},
+              },
+            ],
             containers: [
               {
                 name: appSlug,
                 image,
                 imagePullPolicy: 'IfNotPresent',
                 securityContext: {
+                  readOnlyRootFilesystem: true,
                   allowPrivilegeEscalation: false,
                   capabilities: {
                     drop: ['ALL'],
                   },
                 },
+                volumeMounts: [
+                  {
+                    name: 'tmp-volume',
+                    mountPath: '/tmp',
+                  },
+                ],
                 ports: [
                   {
                     containerPort: portNumber,
@@ -75,6 +88,8 @@ class Deployer {
                 ],
                 env: [
                   { name: 'PORT', value: String(portNumber) },
+                  { name: 'TMPDIR', value: '/tmp' },
+                  { name: 'PYTHONPYCACHEPREFIX', value: '/tmp' },
                 ],
                 envFrom: [
                   {
@@ -619,6 +634,10 @@ class Deployer {
               {
                 ipBlock: {
                   cidr: '0.0.0.0/0',
+                  except: [
+                    '10.42.0.0/16',
+                    '10.43.0.0/16',
+                  ],
                 },
               },
             ],

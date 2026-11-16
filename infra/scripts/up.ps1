@@ -87,4 +87,13 @@ foreach ($img in $builderImages) {
     k3d image import $img -c pushr
 }
 
-Write-Host "==> Infrastructure bootstrap complete! Traefik, registry:5001, and cert-manager are ready." -ForegroundColor Green
+Write-Host "==> Applying build RBAC..." -ForegroundColor Cyan
+$rbacFile = Join-Path $PSScriptRoot "..\manifests\builder\builds-rbac.yaml"
+kubectl apply -f $rbacFile
+
+Write-Host "==> Applying pushr-git server and internal secrets..." -ForegroundColor Cyan
+$gitServerFile = Join-Path $PSScriptRoot "..\manifests\git-server\git-server.yaml"
+kubectl apply -f $gitServerFile
+kubectl rollout status deployment/pushr-git -n pushr-system --timeout=120s
+
+Write-Host "==> Infrastructure bootstrap complete! Traefik, registry:5001, cert-manager, and git-server are ready." -ForegroundColor Green

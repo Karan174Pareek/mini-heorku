@@ -47,6 +47,16 @@ app.use((req, res, next) => {
   next();
 });
 
+function isInternalSecretValid(req) {
+  const headerSecret = req.headers['x-pushr-internal-secret'];
+  if (!headerSecret || typeof headerSecret !== 'string') return false;
+  const expected = process.env.PUSHR_INTERNAL_SECRET || 'pushr_internal_shared_secret_2026';
+  const bufA = Buffer.from(headerSecret);
+  const bufB = Buffer.from(expected);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 // 3. Rate Limiting Middleware
 const authLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
@@ -61,11 +71,7 @@ const apiLimiter = rateLimit({
   max: 2000, // Generous ceiling for API calls
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => {
-    // Skip rate limiting for trusted internal cluster components
-    const headerSecret = req.headers['x-pushr-internal-secret'];
-    return headerSecret && headerSecret === internalSecret;
-  },
+  skip: (req) => isInternalSecretValid(req),
   message: { error: 'Too many requests, please slow down' },
 });
 
