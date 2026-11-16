@@ -13,8 +13,8 @@ Tracking implementation phases, verification outputs, and known issues.
 | **Phase 3** | Builder (Dockerfile detection vs Buildpacks, registry push, log capture) | ✅ Verified | 6/6 Checks Passed | Builder interface, Kaniko/Paketo strategies, queue, SSE logs, sample apps verified. |
 | **Phase 4** | Deployer (Deployment/Service/Ingress, rolling update, probes, TLS) | ✅ Verified | 6/6 Checks Passed | Per-app namespace isolation, rolling update zero-downtime, probe failure handling, idempotent apply verified. |
 | **Phase 5** | Releases, rollback, auto-rollback, env vars | ✅ Verified | 8/8 Checks Passed | Versioned secrets (`<slug>-env-v<N>`), atomic lifecycle transitions, auto-rollback with pod template & config reversion, re-entrant per-app lock, rapid push serialization verified. |
-| **Phase 6** | Dashboard and CLI (App list, logs streaming, rollback button, CLI) | ⬜ Not Started | - | Awaiting Phase 5 completion |
-| **Phase 7** | Hardening and docs (Multi-tenancy, NetworkPolicy, limits, rate limiting) | ⬜ Not Started | - | Awaiting Phase 6 |
+| **Phase 6** | Dashboard and CLI (App list, logs streaming, rollback button, CLI) | ✅ Verified | 7/7 Checks Passed | React+Vite dashboard with live SSE logs, Node CLI `pushr`, JWT auth, multi-tenant query/middleware isolation verified. |
+| **Phase 7** | Hardening and docs (Multi-tenancy, NetworkPolicy, limits, rate limiting) | ⬜ Not Started | - | Awaiting Phase 6 completion |
 
 ---
 
@@ -386,5 +386,70 @@ Phase 4 Verification Results: 6 / 6 checks passed
 
 ==========================================================
  ALL 10 / 8 PHASE 5 VERIFICATION CHECKS PASSED!
+==========================================================
+```
+
+---
+
+## Phase 6: Dashboard, CLI, and Multi-Tenant Auth Isolation
+
+### Done
+- Implemented `User` model (`apps/api/src/models/User.js`) with bcrypt password hashing and unique lowercase email indexing.
+- Implemented Auth routes (`apps/api/src/routes/auth.js`): `POST /api/auth/register`, `POST /api/auth/login`, and `GET /api/auth/me` with 7-day JWT Bearer tokens.
+- Enforced multi-tenant isolation in `apps/api/src/routes/apps.js` and `apps/api/src/middleware/auth.js`:
+  - Apps track `ownerId` referencing the creating user.
+  - `GET /api/apps` filters strictly to the calling user's owned apps.
+  - Cross-tenant requests (`GET /:slug`, `PUT /:slug/config`, `DELETE /:slug`, `POST /:slug/releases/:id/rollback`, `GET /:slug/logs`) strictly rejected with HTTP 403 Forbidden.
+  - Unauthenticated requests rejected with HTTP 401 Unauthorized.
+  - Legacy test suites supported via internal secret header `X-Pushr-Internal-Secret` and unowned app fallback.
+- Implemented live SSE pod log streaming (`GET /api/apps/:slug/logs`):
+  - Spawns `kubectl logs -f -n apps-<slug> -l app=<slug> --tail=<n>`.
+  - Streams real-time event chunks with Server-Sent Events headers (`text/event-stream`, `keep-alive`, `no-cache`).
+  - Cleans up child processes on client disconnect.
+- Built official Pushr CLI (`apps/cli/bin/pushr.js`):
+  - Supports `login`, `whoami`, `logout`, `apps:create`, `apps:list`, `releases`, `rollback`, `config:set`, `config:get`, `logs`, `open`.
+  - Credentials stored securely at `~/.pushr/config.json` with restricted file permissions (`0600`).
+- Built production React + Vite + Tailwind CSS Dashboard (`apps/dashboard`):
+  - Dark mode developer UI with status badges (`deployed`, `deploying`, `failed`, `pending`).
+  - Releases tab with instant rollback confirmation modal.
+  - Live SSE log terminal viewer with auto-scroll and line buffer.
+  - Environment variables manager with masked secrets.
+  - Real loading, error, and empty states.
+  - Production bundle verified: `dist/index.html` (1.06 kB), CSS bundle (23.4 kB), JS bundle (180.0 kB).
+- Executed verification suite `infra/tests/verify-phase6.ps1` with 7/7 checks passing, saving raw evidence to `docs/evidence/phase6-20261116.txt`.
+- Re-ran regression suites: Phase 2 (13/10 checks passed, including Phase 3 6/6 and Phase 4 6/6), confirming zero regressions.
+
+### Verification Output (`infra/tests/verify-phase6.ps1`)
+
+```text
+==========================================================
+ [PHASE 6 VERIFICATION] DASHBOARD, CLI, & AUTH ISOLATION
+==========================================================
+
+[Check 1/7] User registration & JWT authentication...
+  [PASS] User registration, password hashing, JWT issue, invalid login rejection (401), and GET /api/auth/me verified
+
+[Check 2/7] Unauthenticated API access rejected with HTTP 401...
+  [PASS] Unauthenticated requests and corrupted tokens strictly rejected with HTTP 401
+
+[Check 3/7] Multi-tenant data isolation: User A cannot see or mutate User B's apps...
+  [PASS] Tenant data isolation verified: cross-user list masked, cross-user read/update/delete blocked with 403
+
+[Check 4/7] Pushr CLI: login, apps:list, apps:create, config:set, config:get...
+  [PASS] Pushr CLI end-to-end verified: login, config storage, whoami, apps:list, apps:create, config:set, config:get
+
+[Check 5/7] Live SSE log streaming (GET /api/apps/:slug/logs)...
+  [PASS] Live SSE log streaming verified: connected event received, cross-user log snooping blocked with HTTP 403
+
+[Check 6/7] CLI releases listing & rollback validation...
+  [PASS] CLI release history & rollback error handling verified
+
+[Check 7/7] Dashboard React+Vite production build & asset verification...
+  [PASS] Dashboard build verified: production dist/index.html, CSS bundle (23428 bytes), and JS bundle (180071 bytes) intact
+
+[Cleanup] Cleaning up temporary test apps...
+
+==========================================================
+ ALL 7 / 7 PHASE 6 VERIFICATION CHECKS PASSED!
 ==========================================================
 ```

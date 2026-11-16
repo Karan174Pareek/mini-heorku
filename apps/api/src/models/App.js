@@ -9,6 +9,12 @@ const AppSchema = new mongoose.Schema({
     trim: true,
     match: /^[a-z0-9-]+$/,
   },
+  ownerId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+    index: true,
+  },
   gitToken: {
     type: String,
     required: false,

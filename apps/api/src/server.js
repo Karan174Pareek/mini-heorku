@@ -14,10 +14,12 @@ app.use(cors());
 app.use(express.json());
 
 // Routes
+const authRouter = require('./routes/auth');
 const releasesRouter = require('./routes/releases');
 const internalRouter = require('./routes/internal');
 const appsRouter = require('./routes/apps');
 
+app.use('/api/auth', authRouter);
 app.use('/api/releases', releasesRouter);
 app.use('/api/internal', internalRouter);
 app.use('/api/internal/releases', internalRouter);

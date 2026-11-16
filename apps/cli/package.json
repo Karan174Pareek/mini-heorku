@@ -1,0 +1,13 @@
+{
+  "name": "pushr",
+  "version": "1.0.0",
+  "description": "Official CLI for Pushr PaaS",
+  "bin": {
+    "pushr": "./bin/pushr.js"
+  },
+  "main": "bin/pushr.js",
+  "scripts": {
+    "start": "node ./bin/pushr.js"
+  },
+  "dependencies": {}
+}
