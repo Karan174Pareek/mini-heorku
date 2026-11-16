@@ -56,7 +56,7 @@ jobs:
 
       - name: Build Git Server Image
         run: |
-          docker build -t pushr-git-server:test -f apps/git-server/Dockerfile .
+          docker build -t pushr-git-server:test -f apps/git-server/Dockerfile apps/git-server
 
       - name: Build API Control Plane Image
         run: |
