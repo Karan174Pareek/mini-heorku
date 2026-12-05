@@ -1,39 +1,33 @@
 import React, { useEffect } from 'react';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { Check, AlertCircle, Info, X } from 'lucide-react';
 
-export default function Toast({ message, type = 'success', onClose, duration = 3000 }) {
+export default function Toast({ message, type = 'success', onClose, duration = 3500 }) {
   useEffect(() => {
-    if (!message) return;
-    const timer = setTimeout(() => {
-      onClose();
-    }, duration);
+    if (!message) return undefined;
+    const timer = setTimeout(onClose, duration);
     return () => clearTimeout(timer);
   }, [message, duration, onClose]);
 
   if (!message) return null;
 
-  const icons = {
-    success: <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />,
-    error: <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />,
-    info: <Info className="w-4 h-4 text-brand-400 shrink-0" />,
+  const toneMap = {
+    success: { icon: Check, color: 'text-sem-success', border: 'border-sem-success/40' },
+    error: { icon: AlertCircle, color: 'text-sem-error', border: 'border-sem-error/40' },
+    info: { icon: Info, color: 'text-sem-info', border: 'border-sem-info/40' },
   };
-
-  const borders = {
-    success: 'border-emerald-500/30 bg-slate-900/90 text-emerald-300',
-    error: 'border-rose-500/30 bg-slate-900/90 text-rose-300',
-    info: 'border-brand-500/30 bg-slate-900/90 text-brand-300',
-  };
+  const cfg = toneMap[type] || toneMap.info;
+  const Icon = cfg.icon;
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 animate-bounce-subtle">
-      <div
-        className={`flex items-center gap-3 px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-xl ${borders[type]} text-xs font-medium`}
-      >
-        {icons[type]}
-        <span>{message}</span>
+    <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-50 max-w-sm">
+      <div className={`flex items-center gap-2.5 px-3.5 py-2.5 bg-surface border ${cfg.border} rounded text-xs text-ink`}>
+        <Icon className={`w-3.5 h-3.5 shrink-0 ${cfg.color}`} />
+        <span className="flex-1">{message}</span>
         <button
+          type="button"
           onClick={onClose}
-          className="ml-2 text-slate-400 hover:text-white p-0.5 rounded transition-colors"
+          aria-label="Dismiss notification"
+          className="text-ink-muted hover:text-ink p-0.5 rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
         >
           <X className="w-3.5 h-3.5" />
         </button>
