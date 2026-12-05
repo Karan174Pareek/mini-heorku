@@ -127,29 +127,34 @@ node apps/cli/bin/pushr.js rollback my-app <RELEASE_ID>
 
 ## Web Dashboard
 
-Pushr includes a developer-first React + Vite dashboard built with the **`ui-pro-max`** design system and Tailwind CSS. It delivers glassmorphic aesthetics, deep obsidian surfaces, real-time observability via Server-Sent Events (SSE), immutable secret management, and one-click deployment rollbacks.
+Pushr includes a developer-first React + Vite dashboard designed as a calm operations control room with Tailwind CSS and self-hosted IBM Plex typography (`@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`). It features warm graphite dark (`#111110`) and warm paper light (`#F6F6F3`) themes, dense service tables, vertical release timelines, live Server-Sent Events (SSE) runtime and Kaniko/Paketo build logs, staged immutable environment secret management, and confirmation-diff deployment rollbacks.
 
 ### Dashboard Overview
-![Dashboard Overview](docs/evidence/screenshots/02-dashboard-home.png)
+![Dashboard Overview](docs/evidence/screenshots/ui-v2/10-apps-list-desktop-dark.png)
 
 ---
 
 ### Dashboard Tour & Visual Capabilities
 
-| 1. Developer Authentication | 2. Application Provisioning & Git Credentials |
+| 1. Applications Table (Light Mode) | 2. App Provisioning & Git Push Setup |
 |:---:|:---:|
-| ![Login Screen](docs/evidence/screenshots/01-login.png) | ![App Created](docs/evidence/screenshots/03-app-created.png) |
-| *JWT authentication with rate limiting and secure session management.* | *Instant namespace provisioning, copyable Git remote URL, and SHA-256 hashed push token.* |
+| ![Apps List Light Mode](docs/evidence/screenshots/ui-v2/11-apps-list-desktop-light.png) | ![Create App Git Setup](docs/evidence/screenshots/ui-v2/09-create-step2-desktop-dark.png) |
+| *Warm paper light mode with status indicators, live ingress URL copy, active release SHA chips, and `Ctrl+K` command palette.* | *Instant namespace provisioning with copyable Git Smart HTTP remote setup and SHA-256 hashed push token.* |
 
-| 3. Live SSE Container Log Streaming | 4. Versioned Environment Secrets |
+| 3. Vertical Release Timeline | 4. Live SSE & ANSI Build Log Terminal |
 |:---:|:---:|
-| ![Live Log Streaming](docs/evidence/screenshots/04-live-logs.png) | ![Configuration and Releases](docs/evidence/screenshots/05-config-release.png) |
-| *macOS-styled terminal streaming pod stdout/stderr directly from Kubernetes with auto-scroll and search.* | *Environment variables stored as immutable Kubernetes Secrets (`<slug>-env-v<N>`) triggering zero-downtime rolling updates.* |
+| ![Release Timeline](docs/evidence/screenshots/ui-v2/15-release-timeline-desktop-dark.png) | ![ANSI Build Logs](docs/evidence/screenshots/ui-v2/18-build-logs-desktop-dark.png) |
+| *Per-release pipeline stage strip (`queued` → `building` → `deploying` → `live`), inline failure reasons, and current/superseded markers.* | *Monospace terminal panel supporting runtime SSE streams and historical ANSI-colored Kaniko/Paketo build logs with search, follow/pause, and download.* |
 
-| 5. One-Click Rollback Modal | 6. Rollback Completed & Active Release |
+| 5. Staged Environment Secrets | 6. Confirmation-Diff Rollback Dialog |
 |:---:|:---:|
-| ![Rollback Modal](docs/evidence/screenshots/06-rollback-modal.png) | ![Rollback Succeeded](docs/evidence/screenshots/07-rollback-success.png) |
-| *Safety confirmation dialog displaying target commit SHA and config version without requiring image rebuilds.* | *Instant traffic restoration to healthy release with active status indicators and automatic pod template reversion.* |
+| ![Environment Editor](docs/evidence/screenshots/ui-v2/20-env-editor-desktop-dark.png) | ![Rollback Dialog](docs/evidence/screenshots/ui-v2/23-rollback-dialog-desktop-dark.png) |
+| *Masked secret values stored as immutable Kubernetes Secrets (`<slug>-env-v<N>`) with staged diff preview before creating release `vN`.* | *Safety confirmation dialog showing exact image SHA and config version changes (`vN` → target) without triggering a rebuild.* |
+
+| 7. Quick Jump Command Palette (`Ctrl+K`) | 8. Developer Authentication |
+|:---:|:---:|
+| ![Command Palette](docs/evidence/screenshots/ui-v2/14-command-palette-desktop-dark.png) | ![Developer Sign In](docs/evidence/screenshots/ui-v2/01-login-desktop-dark.png) |
+| *Keyboard-driven navigation across applications, creation flow, and theme switching.* | *JWT authentication with server-side rate limiting and isolated per-tenant sessions.* |
 
 ---
 
@@ -164,7 +169,7 @@ Every phase in Pushr is backed by automated, reproducible verification test suit
 - **Phase 3 Verification**: [docs/evidence/phase2-20261116.txt](docs/evidence/phase2-20261116.txt) — 6 / 6 checks passed (Kaniko & Paketo build strategies, registry push, SSE logs)
 - **Phase 4 Verification**: [docs/evidence/phase2-20261116.txt](docs/evidence/phase2-20261116.txt) — 6 / 6 checks passed (Per-app namespace isolation, zero-downtime rolling update, failed probe detection, idempotent apply)
 - **Phase 5 Verification**: [docs/evidence/phase5-20261116.txt](docs/evidence/phase5-20261116.txt) — 8 / 8 checks passed (Versioned config secrets, auto-rollback, deployment mutation lock, rapid push serialization)
-- **Phase 6 Verification**: [docs/evidence/phase6-20261116.txt](docs/evidence/phase6-20261116.txt) — 7 / 7 checks passed (JWT auth, multi-tenant isolation, CLI flow, dashboard production build)
+- **Phase 6 Verification**: [docs/evidence/phase6-20261205.txt](docs/evidence/phase6-20261205.txt) — 7 / 7 checks passed (JWT auth, multi-tenant isolation, CLI flow, dashboard production build)
 - **Phase 7 Verification**: [docs/evidence/phase7-20261116.txt](docs/evidence/phase7-20261116.txt) — 9 / 9 checks passed (NetworkPolicy egress, OOMKilled verification, non-root execution, read-only rootfs, resource limits, slug validation, backup/restore, CI)
 - **CLI Flow Evidence**: [docs/evidence/cli-flow.txt](docs/evidence/cli-flow.txt)
 - **Demo Script Execution**: [docs/evidence/demo-run.txt](docs/evidence/demo-run.txt)
