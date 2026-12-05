@@ -45,7 +45,8 @@ async function run() {
   await page.click('button[type="submit"]');
 
   // Wait for main dashboard to appear
-  await page.waitForSelector('text=Applications', { timeout: 15000 });
+  await page.waitForSelector('h1:has-text("Applications")', { timeout: 15000 });
+  await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(screenshotsDir, '02-dashboard-home.png') });
   console.log('[Playwright E2E] Saved 02-dashboard-home.png');
 
@@ -53,7 +54,7 @@ async function run() {
   const appSlug = `e2e-app-${Date.now().toString(36).substring(0, 5)}`;
   console.log(`[Playwright E2E] Step 2: Creating app '${appSlug}'...`);
 
-  const createBtn = page.locator('button:has-text("Create App"), button:has-text("Create First App")').first();
+  const createBtn = page.locator('[data-testid="create-app-btn"], a:has-text("Create App"), a:has-text("Create First App")').first();
   await createBtn.click();
   await page.waitForSelector('input[placeholder*="my-awesome-service"]', { timeout: 5000 });
   await page.fill('input[placeholder*="my-awesome-service"]', appSlug);
@@ -118,12 +119,6 @@ CMD ["node", "server.js"]
   await page.click('button:has-text("Open Application View")');
   await page.waitForSelector(`h1:has-text("${appSlug}")`, { timeout: 8000 });
 
-  // Switch to Logs tab to view live build logs
-  await page.click('button:has-text("Live Logs")');
-  await page.waitForTimeout(4000);
-  await page.screenshot({ path: path.join(screenshotsDir, '04-live-logs.png') });
-  console.log('[Playwright E2E] Saved 04-live-logs.png');
-
   // Wait for build & deploy to finish
   console.log('[Playwright E2E] Waiting for deployment to report deployed...');
   let deployed = false;
@@ -146,22 +141,32 @@ CMD ["node", "server.js"]
     throw new Error('Initial release did not reach deployed status in time.');
   }
 
-  // Step 4: Environment Config update
+  // Re-open Live Logs tab now that pods are running to capture active pod output
+  await page.click('[role="tab"]:has-text("Live Logs")');
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: path.join(screenshotsDir, '04-live-logs.png') });
+  console.log('[Playwright E2E] Saved 04-live-logs.png');
+
+  // Step 4: Environment Config update (staged row + unsaved-changes bar)
   console.log('[Playwright E2E] Step 4: Updating environment config...');
-  await page.click('button:has-text("Environment Config")');
+  await page.click('[role="tab"]:has-text("Environment Config")');
   await page.waitForSelector('input[placeholder*="KEY"]', { timeout: 5000 });
   await page.fill('input[placeholder*="KEY"]', 'APP_GREETING');
   await page.fill('input[placeholder*="VALUE"]', 'HelloFromPushrDashboard');
-  await page.click('button:has-text("Set Key")');
+  await page.click('button:has-text("Add Row")');
+  await page.waitForSelector('[data-testid="unsaved-env-bar"]', { timeout: 5000 });
+  await page.click('button:has-text("Save Changes")');
 
-  // Wait for config rollout to trigger new release
-  await page.waitForTimeout(5000);
+  // Wait for saved key to appear in Configured Keys list
+  await page.waitForSelector('text=APP_GREETING', { timeout: 30000 });
+  await page.waitForSelector('[data-testid="unsaved-env-bar"]', { state: 'detached', timeout: 30000 });
+  await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(screenshotsDir, '05-config-release.png') });
   console.log('[Playwright E2E] Saved 05-config-release.png');
 
   // Step 5: Releases tab & Rollback modal
   console.log('[Playwright E2E] Step 5: Viewing Releases tab and triggering rollback...');
-  await page.click('button:has-text("Releases")');
+  await page.click('[role="tab"]:has-text("Releases")');
   await page.waitForTimeout(2000);
 
   // Find older release rollback button
@@ -174,7 +179,8 @@ CMD ["node", "server.js"]
   console.log('[Playwright E2E] Saved 06-rollback-modal.png');
 
   await page.click('button:has-text("Confirm & Rollback")');
-  await page.waitForTimeout(6000);
+  await page.waitForSelector('text=Confirm Rollback', { state: 'detached', timeout: 30000 });
+  await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(screenshotsDir, '07-rollback-success.png') });
   console.log('[Playwright E2E] Saved 07-rollback-success.png');
 
